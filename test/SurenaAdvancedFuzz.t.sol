@@ -16,10 +16,8 @@ contract SurenaAdvancedFuzz is Test {
         surena = new StableSwapPool(
             AddressBook.DAI,
             AddressBook.USDC,
-            AddressBook.USDT,
             AddressBook.DAI_FEED,
             AddressBook.USDC_FEED,
-            AddressBook.USDT_FEED,
             2000
         );
     }
@@ -39,8 +37,8 @@ contract SurenaAdvancedFuzz is Test {
         dxAmt = bound(dxAmt, 1e18, 1000e18);
 
         // موجودی واقعی‌تر: 10M DAI, 10M USDC, 10M USDT
-        surena.set_balances(10_000_000 * D18, 10_000_000 * D6, 10_000_000 * D6);
-        _mockAllOracles(100e6, int256(depegPrice), 100e6, block.timestamp);
+        surena.set_balances(10_000_000 * D18, 10_000_000 * D6);
+        _mockAllOracles(100e6, int256(depegPrice), block.timestamp);
 
         try surena.get_dy(0, 1, dxAmt) returns (uint256 dy) {
             // خروجی نباید بیش از 120% ارزش ورودی باشه (tolerance معقول برای depeg)
@@ -66,18 +64,16 @@ contract SurenaAdvancedFuzz is Test {
         StableSwapPool dynamicSurena = new StableSwapPool(
             AddressBook.DAI,
             AddressBook.USDC,
-            AddressBook.USDT,
             AddressBook.DAI_FEED,
             AddressBook.USDC_FEED,
-            AddressBook.USDT_FEED,
             2000 * aMultiplier
         );
 
         // موجودی واقعی‌تر: نامتوازن ولی نه غیرمنطقی
         uint256 usdcBal = (50_000_000 * imbalanceFactor) / 100;
         if (usdcBal < 1_000) usdcBal = 1_000;
-        dynamicSurena.set_balances(50_000_000 * D18, usdcBal * D6, 50_000_000 * D6);
-        _mockAllOracles(100e6, 100e6, 100e6, block.timestamp);
+        dynamicSurena.set_balances(50_000_000 * D18, usdcBal * D6);
+        _mockAllOracles(100e6, 100e6, block.timestamp);
 
         try dynamicSurena.get_dy(0, 1, 1_000_000 * D18) returns (uint256 dy) {
             // خروجی نباید بیش از ورودی باشه (money printing)
@@ -94,10 +90,9 @@ contract SurenaAdvancedFuzz is Test {
 
         surena.set_balances(
             100_000_000 * D18,
-            100_000_000 * D6,
             100_000_000 * D6
         );
-        _mockAllOracles(100e6, int256(manipulatedPrice), 100e6, block.timestamp);
+        _mockAllOracles(100e6, int256(manipulatedPrice), block.timestamp);
 
         // Extreme oracle prices may cause internal overflow — that's valid protection
         try surena.get_dy(0, 1, 1e18) returns (uint256 dy) {
@@ -114,10 +109,10 @@ contract SurenaAdvancedFuzz is Test {
         depegPct = bound(depegPct, 90, 110);
 
         uint256 poolSize = 10_000_000;
-        surena.set_balances(poolSize * D18, poolSize * D6, poolSize * D6);
+        surena.set_balances(poolSize * D18, poolSize * D6);
 
         int256 usdcPrice = int256((depegPct * 1e8) / 100);
-        _mockAllOracles(1e8, usdcPrice, 1e8, block.timestamp);
+        _mockAllOracles(1e8, usdcPrice, block.timestamp);
 
         uint256 dx = (poolSize * D18 * dxPct) / 100;
 
@@ -131,12 +126,10 @@ contract SurenaAdvancedFuzz is Test {
     function _mockAllOracles(
         int256 p1,
         int256 p2,
-        int256 p3,
         uint256 ts
     ) internal {
         _mockOracle(AddressBook.DAI_FEED, p1, ts);
         _mockOracle(AddressBook.USDC_FEED, p2, ts);
-        _mockOracle(AddressBook.USDT_FEED, p3, ts);
     }
 
     function _mockOracle(address feed, int256 price, uint256 ts) internal {

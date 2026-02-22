@@ -14,10 +14,8 @@ contract SurenaDeepFuzz is Test {
         surena = new StableSwapPool(
             AddressBook.DAI,
             AddressBook.USDC,
-            AddressBook.USDT,
             AddressBook.DAI_FEED,
             AddressBook.USDC_FEED,
-            AddressBook.USDT_FEED,
             2000
         );
     }
@@ -36,10 +34,9 @@ contract SurenaDeepFuzz is Test {
 
         _mockPrice(AddressBook.USDC_FEED, int256(priceUSDC));
         _mockPrice(AddressBook.DAI_FEED, 100_000_000); // 1$
-        _mockPrice(AddressBook.USDT_FEED, 100_000_000); // 1$
 
         // بالانس‌های سنگین اما در محدوده منطقی (10M , 0.5M, 10M)
-        surena.set_balances(10_000_000 * D18, 500_000 * D6, 10_000_000 * D6);
+        surena.set_balances(10_000_000 * D18, 500_000 * D6);
 
         uint256 dy = surena.get_dy(0, 1, 1000 * D18);
         assertGt(dy, 0, "Output should be positive");
@@ -61,9 +58,8 @@ contract SurenaDeepFuzz is Test {
 
         _mockPrice(AddressBook.DAI_FEED, 100_000_000);
         _mockPrice(AddressBook.USDC_FEED, 100_000_000);
-        _mockPrice(AddressBook.USDT_FEED, 100_000_000);
 
-        surena.set_balances(bal0 * D18, bal1 * D6, 1_000_000 * D6);
+        surena.set_balances(bal0 * D18, bal1 * D6);
 
         // معامله 100 دلاری
         uint256 dy = surena.get_dy(0, 1, 100 * D18);
@@ -81,10 +77,9 @@ contract SurenaDeepFuzz is Test {
 
         _mockPrice(AddressBook.DAI_FEED, 100_000_000);
         _mockPrice(AddressBook.USDC_FEED, 100_000_000);
-        _mockPrice(AddressBook.USDT_FEED, 100_000_000);
 
         uint256 pb = 50_000_000; // نقدینگی 50 میلیونی
-        surena.set_balances(pb * D18, pb * D6, pb * D6);
+        surena.set_balances(pb * D18, pb * D6);
 
         uint256 dy = surena.get_dy(0, 1, amountIn * D18);
 

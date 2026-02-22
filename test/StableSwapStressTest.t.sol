@@ -23,23 +23,19 @@ contract StableSwapStressTest is Test {
         surena = new StableSwapPool(
             AddressBook.DAI,
             AddressBook.USDC,
-            AddressBook.USDT,
             AddressBook.DAI_FEED,
             AddressBook.USDC_FEED,
-            AddressBook.USDT_FEED,
             2000
         );
 
         // تنظیم قیمت ۱ دلار با Timestamp معتبر (جلوگیری از خطای Stale Price)
         _mockPrice(AddressBook.DAI_FEED, 100_000_000);
         _mockPrice(AddressBook.USDC_FEED, 100_000_000);
-        _mockPrice(AddressBook.USDT_FEED, 100_000_000);
 
         // تنظیم موجودی اولیه استخر (۱۰۰ میلیون از هر توکن)
         surena.set_balances(
-            INITIAL_POOL_BALANCE * 1e18, // DAI (18 decimals)
-            INITIAL_POOL_BALANCE * 1e6, // USDC (6 decimals)
-            INITIAL_POOL_BALANCE * 1e6 // USDT (6 decimals)
+            INITIAL_POOL_BALANCE * 1e18,
+            INITIAL_POOL_BALANCE * 1e6
         );
     }
 
@@ -159,8 +155,7 @@ contract StableSwapStressTest is Test {
 
             surena.set_balances(
                 surena.balances(0) + amountIn,
-                surena.balances(1) - dy,
-                surena.balances(2)
+                surena.balances(1) - dy
             );
 
             console.log(

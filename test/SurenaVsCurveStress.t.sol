@@ -21,20 +21,16 @@ contract SurenaVsCurveStress is Test {
         surena = new StableSwapPool(
             AddressBook.DAI,
             AddressBook.USDC,
-            AddressBook.USDT,
             AddressBook.DAI_FEED,
             AddressBook.USDC_FEED,
-            AddressBook.USDT_FEED,
             2000
         );
 
         _mockPrice(AddressBook.DAI_FEED, 100_000_000);
         _mockPrice(AddressBook.USDC_FEED, 100_000_000);
-        _mockPrice(AddressBook.USDT_FEED, 100_000_000);
 
         surena.set_balances(
             INITIAL_POOL_BALANCE * 1e18,
-            INITIAL_POOL_BALANCE * 1e6,
             INITIAL_POOL_BALANCE * 1e6
         );
     }
@@ -113,8 +109,7 @@ contract SurenaVsCurveStress is Test {
 
             surena.set_balances(
                 surena.balances(0) + amountIn,
-                surena.balances(1) - dy,
-                surena.balances(2)
+                surena.balances(1) - dy
             );
 
             console.log(

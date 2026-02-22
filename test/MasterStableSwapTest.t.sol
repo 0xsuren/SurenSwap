@@ -19,10 +19,8 @@ contract MasterStableSwapTest is Test {
         surena = new StableSwapPool(
             AddressBook.DAI,
             AddressBook.USDC,
-            AddressBook.USDT,
             AddressBook.DAI_FEED,
             AddressBook.USDC_FEED,
-            AddressBook.USDT_FEED,
             2000
         );
     }
@@ -54,13 +52,12 @@ contract MasterStableSwapTest is Test {
         // تنظیم قیمت‌های نرمال (1 USD با 8 رقم اعشار)
         _mockOracle(AddressBook.DAI_FEED, 100000000);
         _mockOracle(AddressBook.USDC_FEED, 100000000);
-        _mockOracle(AddressBook.USDT_FEED, 100000000);
 
         console.log(
             "\n>>> SCENARIO 1: BALANCED POOL (GAS & YIELD COMPARISON) <<<"
         );
         printHeader();
-        surena.set_balances(poolCash * 1e18, poolCash * 1e6, poolCash * 1e6);
+        surena.set_balances(poolCash * 1e18, poolCash * 1e6);
         printRow(amounts[0], 99982);
         printRow(amounts[1], 999815);
         printRow(amounts[2], 9997100);
@@ -69,9 +66,8 @@ contract MasterStableSwapTest is Test {
         console.log("\n>>> SCENARIO 2: IMBALANCED POOL (PROTECTION & GAS) <<<");
         printHeader();
         surena.set_balances(
-            100_000_000 * 1e18, // DAI سنگین
-            10_000_000 * 1e6, // USDC کم
-            100_000_000 * 1e6
+            100_000_000 * 1e18,
+            10_000_000 * 1e6
         );
         printRow(amounts[0], 99950);
         printRow(amounts[1], 999100);
@@ -89,7 +85,7 @@ contract MasterStableSwapTest is Test {
         console.log(
             "------------------------------------------------------------------------------------------------"
         );
-        surena.set_balances(poolCash * 1e18, poolCash * 1e6, poolCash * 1e6);
+        surena.set_balances(poolCash * 1e18, poolCash * 1e6);
 
         // شبیه‌سازی سقوط قیمت USDC به 0.95 دلار
         _mockOracle(AddressBook.USDC_FEED, 95000000);
@@ -118,8 +114,7 @@ contract MasterStableSwapTest is Test {
         );
 
         surena.set_balances(
-            10_000_000 * 1e18, // DAI کم
-            100_000_000 * 1e6,
+            10_000_000 * 1e18,
             100_000_000 * 1e6
         );
 

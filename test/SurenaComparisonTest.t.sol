@@ -2,11 +2,15 @@
 pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
-import {console2} from "forge-std/console2.sol";
 import {StableSwapPool} from "../src/StableSwapPool.sol";
 import {AddressBook} from "./utils/AddressBook.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-// اینترفیس کوتر نسخه ۳ - برای گرفتن قیمت واقعی و زنده
+interface ICurve3Pool {
+    function get_dy(int128 i, int128 j, uint256 dx) external view returns (uint256);
+    function balances(uint256 i) external view returns (uint256);
+}
+
 interface IV3Quoter {
     function quoteExactInputSingle(
         address tokenIn,
@@ -17,118 +21,308 @@ interface IV3Quoter {
     ) external returns (uint256 amountOut);
 }
 
-interface ICurve {
-    function get_dy(
-        int128 i,
-        int128 j,
-        uint256 dx
-    ) external view returns (uint256);
-}
-
 contract SurenaComparisonTest is Test {
     StableSwapPool public surena;
 
-    // آدرس‌های ثابت در Mainnet
-    address constant CURVE_3POOL = 0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7;
-    address constant V3_QUOTER = 0xb27308f9F90D607463bb33eA1BeBb41C27CE5AB6;
+    ICurve3Pool internal constant CURVE = ICurve3Pool(AddressBook.CURVE_3POOL);
+    IV3Quoter internal constant V3_QUOTER = IV3Quoter(0xb27308f9F90D607463bb33eA1BeBb41C27CE5AB6);
 
-    address constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
-    address constant USDT = 0xdAC17F958D2ee523a2206206994597C13D831ec7;
-    address constant DAI = 0x6B175474E89094C44Da98b954EedeAC495271d0F;
+    // UniV3 DAI/USDC pool — 0.01% fee tier (optimized for stablecoins)
+    address internal constant V3_DAI_USDC_POOL = 0x5777d92f208679DB4b9778590Fa3CAB3aC9e2168;
+
+    IERC20 internal constant DAI = IERC20(AddressBook.DAI);
+    IERC20 internal constant USDC = IERC20(AddressBook.USDC);
+
+    uint256 internal constant DECIMALS = 1e6;
+    uint256[3] internal VOLUMES = [uint256(100_000), 1_000_000, 10_000_000];
 
     function setUp() public {
         vm.createSelectFork(vm.envString("MAINNET_RPC_URL"));
 
-        // ایجاد استخر سورنا با پارامتر A=2000
         surena = new StableSwapPool(
-            DAI,
-            USDC,
-            USDT,
+            AddressBook.DAI,
+            AddressBook.USDC,
             AddressBook.DAI_FEED,
             AddressBook.USDC_FEED,
-            AddressBook.USDT_FEED,
             2000
         );
 
-        // قیمت‌ها را روی ۱ دلار فیکس می‌کنیم (Mock)
         _mockPrice(AddressBook.DAI_FEED, 100_000_000);
         _mockPrice(AddressBook.USDC_FEED, 100_000_000);
-        _mockPrice(AddressBook.USDT_FEED, 100_000_000);
     }
 
-    function testFullComparison_Surena_Curve_UniV3() public {
-        // نقدینگی ۱۰۰ میلیون دلاری در حالت متوازن
-        surena.set_balances(
-            100_000_000 * 1e18,
-            100_000_000 * 1e6,
-            100_000_000 * 1e6
+    // ═══════════════════════════════════════════════════════════════════
+    // Test 1: Fair comparison vs Curve — matching Curve's real reserves
+    // ═══════════════════════════════════════════════════════════════════
+    function testFairComparison_vs_Curve() public {
+        uint256 curveDai = CURVE.balances(0);
+        uint256 curveUsdc = CURVE.balances(1);
+
+        surena.set_balances(curveDai, curveUsdc);
+
+        emit log("===========================================================================");
+        emit log("FAIR COMPARISON: SURENA vs CURVE 3Pool (Matching Reserves)");
+        emit log("===========================================================================");
+        emit log(
+            string.concat("Curve DAI Reserve:   ", vm.toString(curveDai / 1e18), " DAI")
+        );
+        emit log(
+            string.concat("Curve USDC Reserve:  ", vm.toString(curveUsdc / DECIMALS), " USDC")
+        );
+        emit log("Surena Reserves:     MATCHED to Curve");
+        emit log("---------------------------------------------------------------------------");
+        emit log(
+            "| Volume     | Curve Out    | Surena Out   | Diff         | Winner     |"
+        );
+        emit log(
+            "|------------|-------------|-------------|-------------|------------|"
         );
 
-        console2.log(
-            "\n>>> STABLESWAP BENCHMARK: SURENA vs CURVE vs UNI V3 <<<"
-        );
-        uint256[3] memory volumes = [uint256(100_000), 1_000_000, 10_000_000];
+        for (uint256 i = 0; i < VOLUMES.length; i++) {
+            uint256 amountIn = VOLUMES[i] * 1e18;
 
-        for (uint256 i = 0; i < volumes.length; i++) {
-            uint256 amountIn = volumes[i] * 1e6; // مقدار ورودی بر حسب USDT (6 decimal)
+            uint256 curveOut = CURVE.get_dy(0, 1, amountIn);
 
-            // ۱. خروجی کرو (Curve)
-            uint256 curveOut = ICurve(CURVE_3POOL).get_dy(2, 1, amountIn);
+            uint256 surenaOut = 0;
+            try surena.get_dy(0, 1, amountIn) returns (uint256 out) {
+                surenaOut = out;
+            } catch {}
 
-            // ۲. خروجی یونیسواپ نسخه ۳ (بسیار نقد و دقیق)
-            uint256 v3Out = 0;
-            try
-                IV3Quoter(V3_QUOTER).quoteExactInputSingle(
-                    USDT,
-                    USDC,
-                    100,
-                    amountIn,
-                    0
+            string memory cText = vm.toString(curveOut / DECIMALS);
+            string memory sText = surenaOut == 0
+                ? "-"
+                : vm.toString(surenaOut / DECIMALS);
+            string memory diff = surenaOut == 0
+                ? "-"
+                : _formatDiff(surenaOut, curveOut);
+            string memory winner = surenaOut == 0
+                ? "N/A"
+                : (surenaOut >= curveOut ? "SURENA" : "CURVE");
+
+            emit log(
+                string(
+                    abi.encodePacked(
+                        "| ",
+                        _padRight(_volLabel(VOLUMES[i]), 10),
+                        " | ",
+                        _padLeft(cText, 11),
+                        " | ",
+                        _padLeft(sText, 11),
+                        " | ",
+                        _padLeft(diff, 11),
+                        " | ",
+                        _padRight(winner, 10),
+                        " |"
+                    )
                 )
-            returns (uint256 out) {
+            );
+        }
+        emit log(
+            "|------------|-------------|-------------|-------------|------------|"
+        );
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // Test 2: Fair comparison vs UniV3 — matching UniV3's real reserves
+    // ═══════════════════════════════════════════════════════════════════
+    function testFairComparison_vs_UniV3() public {
+        uint256 v3Dai = DAI.balanceOf(V3_DAI_USDC_POOL);
+        uint256 v3Usdc = USDC.balanceOf(V3_DAI_USDC_POOL);
+
+        surena.set_balances(v3Dai, v3Usdc);
+
+        emit log("===========================================================================");
+        emit log("FAIR COMPARISON: SURENA vs UNISWAP V3 (Matching Reserves)");
+        emit log("===========================================================================");
+        emit log(
+            string.concat("UniV3 DAI Reserve:   ", vm.toString(v3Dai / 1e18), " DAI")
+        );
+        emit log(
+            string.concat("UniV3 USDC Reserve:  ", vm.toString(v3Usdc / DECIMALS), " USDC")
+        );
+        emit log("Surena Reserves:     MATCHED to UniV3");
+        emit log(
+            string.concat("UniV3 Fee Tier:      0.01%")
+        );
+        emit log("---------------------------------------------------------------------------");
+        emit log(
+            "| Volume     | UniV3 Out   | Surena Out   | Diff         | Winner     |"
+        );
+        emit log(
+            "|------------|-------------|-------------|-------------|------------|"
+        );
+
+        for (uint256 i = 0; i < VOLUMES.length; i++) {
+            uint256 amountIn = VOLUMES[i] * 1e18;
+
+            uint256 v3Out = 0;
+            try V3_QUOTER.quoteExactInputSingle(
+                address(DAI),
+                address(USDC),
+                100,
+                amountIn,
+                0
+            ) returns (uint256 out) {
                 v3Out = out;
-            } catch {
-                v3Out = 0; // در صورت خطا
-            }
+            } catch {}
 
-            // ۳. خروجی سورنا و گاز مصرفی
-            uint256 gasStart = gasleft();
-            uint256 surenaOut = surena.get_dy(2, 1, amountIn);
-            uint256 gasUsed = gasStart - gasleft();
+            uint256 surenaOut = 0;
+            try surena.get_dy(0, 1, amountIn) returns (uint256 out) {
+                surenaOut = out;
+            } catch {}
 
-            _printResult(volumes[i], curveOut, v3Out, surenaOut, gasUsed);
+            string memory v3Text = v3Out == 0
+                ? "-"
+                : vm.toString(v3Out / DECIMALS);
+            string memory sText = surenaOut == 0
+                ? "-"
+                : vm.toString(surenaOut / DECIMALS);
+            string memory diff = (v3Out == 0 || surenaOut == 0)
+                ? "-"
+                : _formatDiff(surenaOut, v3Out);
+            string memory winner = (v3Out == 0 || surenaOut == 0)
+                ? "N/A"
+                : (surenaOut >= v3Out ? "SURENA" : "UNI V3");
+
+            emit log(
+                string(
+                    abi.encodePacked(
+                        "| ",
+                        _padRight(_volLabel(VOLUMES[i]), 10),
+                        " | ",
+                        _padLeft(v3Text, 11),
+                        " | ",
+                        _padLeft(sText, 11),
+                        " | ",
+                        _padLeft(diff, 11),
+                        " | ",
+                        _padRight(winner, 10),
+                        " |"
+                    )
+                )
+            );
+        }
+        emit log(
+            "|------------|-------------|-------------|-------------|------------|"
+        );
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // Test 3: Gas comparison — get_dy() across all protocols
+    // ═══════════════════════════════════════════════════════════════════
+    function testGasComparison_get_dy() public {
+        uint256 curveDai = CURVE.balances(0);
+        uint256 curveUsdc = CURVE.balances(1);
+        surena.set_balances(curveDai, curveUsdc);
+
+        uint256 amountIn = 1_000_000 * 1e18;
+
+        emit log("===========================================================================");
+        emit log("GAS COMPARISON: get_dy() - 1M DAI -> USDC");
+        emit log("===========================================================================");
+
+        // Curve gas
+        uint256 g1 = gasleft();
+        CURVE.get_dy(0, 1, amountIn);
+        uint256 curveGas = g1 - gasleft();
+
+        // UniV3 gas (quoter simulates swap internally)
+        uint256 v3Gas = 0;
+        {
+            uint256 g2 = gasleft();
+            try V3_QUOTER.quoteExactInputSingle(
+                address(DAI), address(USDC), 100, amountIn, 0
+            ) {
+                v3Gas = g2 - gasleft();
+            } catch {}
+        }
+
+        // Surena gas
+        uint256 g3 = gasleft();
+        surena.get_dy(0, 1, amountIn);
+        uint256 surenaGas = g3 - gasleft();
+
+        emit log(
+            string.concat("Curve 3Pool:    ", vm.toString(curveGas), " gas")
+        );
+        emit log(
+            string.concat(
+                "Uniswap V3:     ",
+                v3Gas > 0 ? vm.toString(v3Gas) : "N/A",
+                " gas"
+            )
+        );
+        emit log(
+            string.concat("Surena:         ", vm.toString(surenaGas), " gas")
+        );
+        emit log("---------------------------------------------------------------------------");
+
+        if (surenaGas < curveGas) {
+            uint256 pctVsCurve = ((curveGas - surenaGas) * 100) / curveGas;
+            emit log(
+                string.concat(
+                    "Surena vs Curve:  ",
+                    vm.toString(pctVsCurve),
+                    "% faster"
+                )
+            );
+        }
+        if (v3Gas > 0 && surenaGas < v3Gas) {
+            uint256 pctVsV3 = ((v3Gas - surenaGas) * 100) / v3Gas;
+            emit log(
+                string.concat(
+                    "Surena vs UniV3:  ",
+                    vm.toString(pctVsV3),
+                    "% faster"
+                )
+            );
         }
     }
 
-    function _printResult(
-        uint256 vol,
-        uint256 cOut,
-        uint256 v3Out,
-        uint256 sOut,
-        uint256 gas
-    ) internal pure {
-        console2.log("--------------------------------------------------");
-        console2.log(string.concat("Volume: ", vm.toString(vol), " USDT"));
-        console2.log(
-            string.concat("Curve Out:    ", vm.toString(cOut / 1e6), " USDC")
-        );
-        console2.log(
-            string.concat("Uni V3 Out:   ", vm.toString(v3Out / 1e6), " USDC")
-        );
-        console2.log(
-            string.concat("Surena Out:   ", vm.toString(sOut / 1e6), " USDC")
-        );
-        console2.log(string.concat("Gas (Surena): ", vm.toString(gas)));
+    // ── Helpers ──────────────────────────────────────────────────────
 
-        if (sOut >= cOut && (v3Out == 0 || sOut >= v3Out)) {
-            console2.log("Verdict:      SURENA WINS");
-        } else if (cOut > sOut && (v3Out == 0 || cOut >= v3Out)) {
-            console2.log("Verdict:      CURVE WINS");
-        } else if (v3Out > 0 && v3Out > sOut && v3Out > cOut) {
-            console2.log("Verdict:      UNI V3 WINS");
+    function _formatDiff(
+        uint256 surenaOut,
+        uint256 otherOut
+    ) internal pure returns (string memory) {
+        if (surenaOut >= otherOut) {
+            return string.concat("+", vm.toString((surenaOut - otherOut) / DECIMALS));
         } else {
-            console2.log("Verdict:      MIXED RESULTS");
+            return string.concat("-", vm.toString((otherOut - surenaOut) / DECIMALS));
         }
+    }
+
+    function _volLabel(uint256 vol) internal pure returns (string memory) {
+        if (vol == 100_000) return "100K DAI";
+        if (vol == 1_000_000) return "1M DAI";
+        if (vol == 10_000_000) return "10M DAI";
+        if (vol == 100_000_000) return "100M DAI";
+        return "? DAI";
+    }
+
+    function _padLeft(
+        string memory str,
+        uint256 len
+    ) internal pure returns (string memory) {
+        bytes memory b = bytes(str);
+        if (b.length >= len) return str;
+        bytes memory result = new bytes(len);
+        uint256 offset = len - b.length;
+        for (uint256 i = 0; i < offset; i++) result[i] = " ";
+        for (uint256 i = 0; i < b.length; i++) result[offset + i] = b[i];
+        return string(result);
+    }
+
+    function _padRight(
+        string memory str,
+        uint256 len
+    ) internal pure returns (string memory) {
+        bytes memory b = bytes(str);
+        if (b.length >= len) return str;
+        bytes memory result = new bytes(len);
+        for (uint256 i = 0; i < b.length; i++) result[i] = b[i];
+        for (uint256 i = b.length; i < len; i++) result[i] = " ";
+        return string(result);
     }
 
     function _mockPrice(address feed, int256 price) internal {

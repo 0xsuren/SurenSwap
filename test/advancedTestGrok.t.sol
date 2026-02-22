@@ -15,10 +15,8 @@ contract advancedTestGrok is Test {
         surena = new StableSwapPool(
             AddressBook.DAI,
             AddressBook.USDC,
-            AddressBook.USDT,
             AddressBook.DAI_FEED,
             AddressBook.USDC_FEED,
-            AddressBook.USDT_FEED,
             2000
         );
     }
@@ -26,12 +24,10 @@ contract advancedTestGrok is Test {
     // helper برای mock تمام oracleها با timestamp معتبر
     function _mockAllOracles(
         int256 daiPrice,
-        int256 usdcPrice,
-        int256 usdtPrice
+        int256 usdcPrice
     ) internal {
         _mockOracle(AddressBook.DAI_FEED, daiPrice, block.timestamp);
         _mockOracle(AddressBook.USDC_FEED, usdcPrice, block.timestamp);
-        _mockOracle(AddressBook.USDT_FEED, usdtPrice, block.timestamp);
     }
 
     function _mockOracle(
@@ -48,10 +44,9 @@ contract advancedTestGrok is Test {
 
     function testFuzz_ExtremeVolume(uint256 dx) public {
         dx = bound(dx, 1e6 * 1e18, 99_000_000 * 1e18); // حداقل 1M USD برای جلوگیری از dust
-        _mockAllOracles(100000000, 100000000, 100000000); // فیکس قیمت روی $1
+        _mockAllOracles(100000000, 100000000); // فیکس قیمت روی $1
         surena.set_balances(
             100_000_000 * 1e18,
-            100_000_000 * 1e6,
             100_000_000 * 1e6
         );
         uint256 dy = surena.get_dy(0, 1, dx);
@@ -67,14 +62,14 @@ contract advancedTestGrok is Test {
 
         uint256 poolCash = 100_000_000;
 
-        _mockAllOracles(100000000, 100000000, 100000000);
+        _mockAllOracles(100000000, 100000000);
 
         // --- سناریو ۱: توازن کامل ---
         console.log(
             "\n>>> SCENARIO 1: BALANCED POOL (GAS & YIELD COMPARISON) <<<"
         );
         printHeader();
-        surena.set_balances(poolCash * 1e18, poolCash * 1e6, poolCash * 1e6);
+        surena.set_balances(poolCash * 1e18, poolCash * 1e6);
         printRow(amounts[0], 99982);
         printRow(amounts[1], 999815);
         printRow(amounts[2], 9997100);
@@ -84,8 +79,7 @@ contract advancedTestGrok is Test {
         printHeader();
         surena.set_balances(
             100_000_000 * 1e18,
-            10_000_000 * 1e6,
-            100_000_000 * 1e6
+            10_000_000 * 1e6
         );
         printRow(amounts[0], 99881);
         printRow(amounts[1], 998700);
@@ -102,8 +96,8 @@ contract advancedTestGrok is Test {
         console.log(
             "------------------------------------------------------------------------------------------------"
         );
-        surena.set_balances(poolCash * 1e18, poolCash * 1e6, poolCash * 1e6);
-        _mockAllOracles(100000000, 95000000, 100000000);
+        surena.set_balances(poolCash * 1e18, poolCash * 1e6);
+        _mockAllOracles(100000000, 95000000);
         printDepegRow(amounts[0], 95000000);
         printDepegRow(amounts[1], 95000000);
         printDepegRow(amounts[2], 95000000);
@@ -122,10 +116,9 @@ contract advancedTestGrok is Test {
         console.log(
             "------------------------------------------------------------------------------------------------"
         );
-        _mockAllOracles(100000000, 100000000, 100000000);
+        _mockAllOracles(100000000, 100000000);
         surena.set_balances(
             10_000_000 * 1e18,
-            100_000_000 * 1e6,
             100_000_000 * 1e6
         );
         for (uint i = 0; i < 3; i++) {
@@ -159,10 +152,9 @@ contract advancedTestGrok is Test {
     function test_DepegExtreme() public {
         surena.set_balances(
             100_000_000 * 1e18,
-            100_000_000 * 1e6,
             100_000_000 * 1e6
         );
-        _mockAllOracles(100000000, 50000000, 100000000); // USDC depeg to 0.5
+        _mockAllOracles(100000000, 50000000); // USDC depeg to 0.5
         uint256 dy = surena.get_dy(0, 1, 1_000_000 * 1e18);
         uint256 price_usdc = surena.getPrice(1);
 
@@ -178,29 +170,23 @@ contract advancedTestGrok is Test {
         surena = new StableSwapPool(
             AddressBook.DAI,
             AddressBook.USDC,
-            AddressBook.USDT,
             AddressBook.DAI_FEED,
             AddressBook.USDC_FEED,
-            AddressBook.USDT_FEED,
             amp
         );
 
         uint256 bal0 = 1_000_000 * 1e18;
         uint256 bal1 = 100_000_000 * 1e6;
-        uint256 bal2 = 10_000_000 * 1e6;
 
-        surena.set_balances(bal0, bal1, bal2);
+        surena.set_balances(bal0, bal1);
 
-        uint256[3] memory xp;
+        uint256[2] memory xp;
         xp[0] = bal0;
         xp[1] = bal1 * 1e12;
-        xp[2] = bal2 * 1e12;
 
         uint256 D = surena.get_D(xp, amp);
 
-        // اصلاح: به جای هاردکد کردن مقدار دقیق، از خاصیت StableSwap استفاده می‌کنیم:
-        // مقدار D همیشه باید کوچکتر یا مساوی مجموع موجودی‌ها (xp) باشد.
-        uint256 total_xp = xp[0] + xp[1] + xp[2];
+        uint256 total_xp = xp[0] + xp[1];
         assertLe(D, total_xp, "D calculation overflow");
         assertGt(D, total_xp / 2, "D calculation massive precision loss");
     }
@@ -213,7 +199,7 @@ contract advancedTestGrok is Test {
     function test_StaleOracle() public {
         // تنظیم زمان بلاک به مقدار معقول برای جلوگیری از underflow
         vm.warp(2 days);
-        _mockAllOracles(100000000, 100000000, 100000000);
+        _mockAllOracles(100000000, 100000000);
         // قرار دادن زمان قدیمی برای USDC: اوراکل stale
         _mockOracle(AddressBook.USDC_FEED, 100000000, block.timestamp - 1 days);
         vm.expectRevert(abi.encodeWithSignature("StalePrice()"));
@@ -223,10 +209,9 @@ contract advancedTestGrok is Test {
     function test_GasWorstCase() public {
         surena.set_balances(
             10_000_000 * 1e18,
-            100_000_000 * 1e6,
             100_000_000 * 1e6
         );
-        _mockAllOracles(100000000, 90000000, 100000000);
+        _mockAllOracles(100000000, 90000000);
         uint256 startGas = gasleft();
         surena.get_dy(0, 1, 50_000_000 * 1e18);
         uint256 gasUsed = startGas - gasleft();
@@ -236,12 +221,11 @@ contract advancedTestGrok is Test {
     function test_EconomicFeeReserve() public {
         surena.set_balances(
             100_000_000 * 1e18,
-            100_000_000 * 1e6,
             100_000_000 * 1e6
         );
         uint256 dx = 1_000_000 * 1e18;
 
-        _mockAllOracles(100000000, 100000000, 100000000);
+        _mockAllOracles(100000000, 100000000);
 
         // Mock ERC20 operations (بدون fork توکن‌های واقعی وجود ندارن)
         vm.mockCall(AddressBook.DAI, abi.encodeWithSignature("transferFrom(address,address,uint256)"), abi.encode(true));
